@@ -35,6 +35,8 @@ import { saveGeneralSettings } from './generalSettings'
 import { CookieConnectionStore } from './cookieConnection'
 import { createCookieRefresh } from './cookieRefresh'
 import { CookiePreviewService } from './cookiePreview'
+import { CookieBrowser } from './cookieBrowser'
+import { attachCookieBrowserProxy } from './cookieBrowserProxy'
 import { activateConfirmedCookie } from './activateCookie'
 import { recoverCookieCleanup } from './cookieCleanup'
 import { ManualSourceSwitch } from './manualSourceSwitch'
@@ -245,6 +247,7 @@ const startService = async (existingServer?: Server) => {
 		}
 		const cookiePreviews = new CookiePreviewService(db, undefined, undefined,
 			cookieSourceRevision)
+		const cookieBrowser = new CookieBrowser(message => logger.warn(message))
 		const manualSwitch = new ManualSourceSwitch(db, config, CONFIG_FILE,
 			CHANNELS_FILE, CONFIG_DIR, cookiePreviews)
 		const combinedMode = new CombinedMode(db, config, cookieStore, service,
@@ -284,6 +287,7 @@ const startService = async (existingServer?: Server) => {
 			apiPolicyPreview: new ApiPolicyPreview(db, config),
 			verifyApiProfile,
 			cookiePreviews,
+			cookieBrowser,
 			cookieStatus: () => cookieStore.status(),
 			cookieCleanupPending: () => cookieStore.cleanupPending(),
 			oauthCleanupPending: () => cookieStore.oauthCleanupPending(),
@@ -369,6 +373,7 @@ const startService = async (existingServer?: Server) => {
 			refresh: runRefresh,
 		})
 		const server = existingServer ?? createServer(handler)
+		attachCookieBrowserProxy(server, cookieBrowser)
 		if (existingServer) {
 			server.removeAllListeners('request')
 			server.on('request', handler)

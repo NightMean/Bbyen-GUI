@@ -3,6 +3,7 @@
   let text
   try { text = await (await fetch('/en.json')).json() } catch { return }
   document.querySelectorAll('[data-text]').forEach(el => { el.textContent = text[el.dataset.text] })
+  $('cookie-browser-frame').title = text.cookieBrowserTitle
   const state = { page: 'videos', channel: null, offset: 0, total: 0, sequence: 0, previousRefresh: {}, duration: 0, unknownDurations: 0, importPreview: null, cookieCandidate: null, cookiePreview: null, manualPreview: null, cookieEpoch: 0, cookieMode: false, confirmUnsubscribe: true }
   const size = 30
   let policyReviewEpoch = 0
@@ -38,6 +39,7 @@
       try {
         const data = await response.json()
         error.recoveryRequired = data.recoveryRequired === true
+        error.browserClosed = data.browserClosed === true
         if (typeof data.reference === 'string' && /^[a-f0-9-]{36}$/.test(data.reference)) {
           $('error-reference').textContent = `${text.errorReference}: ${data.reference}`
           $('error-reference').hidden = false
@@ -64,6 +66,8 @@
     policyReviewEpoch++
     state.cookieEpoch++
     if (state.cookieCandidate) void post('/api/cookies/cancel', { candidateId: state.cookieCandidate }).catch(() => {})
+    if (state.browserActive) void post('/api/cookies/browser/cancel', {}).catch(() => {})
+    state.browserActive = false; $('cookie-browser-panel').hidden = true; $('cookie-browser-frame').removeAttribute('src')
     state.cookieCandidate = null; state.cookiePreview = null; state.manualPreview = null
     state.combinedPreview = null; $('combined-review').hidden = true
     state.apiSourcePreview = null; $('api-source-review').hidden = true
@@ -124,7 +128,8 @@
   }
   const renderConnection = connection => {
     accountEpoch++; renderAccount(connection)
-    state.connection = connection
+    state.connection = { ...connection, browserAvailable: connection.browserAvailable ?? !!state.connection?.browserAvailable }
+    $('cookie-browser-start').hidden = !state.connection.browserAvailable
     const active = connection.mode === 'cookie'
     state.combined = active && connection.apiEnrichment
     state.apiConnection = connection.mode === 'youtube'
@@ -137,7 +142,8 @@
     if (connection.manualTransitionPending) warnings.push(text.manualTransitionPending)
     if (connection.environmentCookie) warnings.push(text.environmentCookie)
     $('connection-warning').textContent = warnings.join(' ')
-    $('cookie-connect').hidden = connection.manualTransitionPending || state.combined || connection.cleanupPending || (state.apiConnection && connection.oauthCleanupPending)
+    $('cookie-connect').hidden = connection.manualTransitionPending || connection.cleanupPending || (state.apiConnection && connection.oauthCleanupPending)
+    $('cookie-combined-reconnect').hidden = !state.combined
     $('manual-switch').hidden = !active
     $('desktop-oauth').hidden = connection.oauthCleanupPending
     $('desktop-oauth-command').textContent = `node oauth-helper.cjs ${window.location.origin}`
@@ -814,9 +820,57 @@
     } catch (error) { $('import-review').hidden = true; state.importPreview = null; showNotice(error.recoveryRequired ? text.importRecovery : text.importApplyError) }
     finally { $('import-apply').disabled = false }
   })
+  const showCookieCandidate = (result, epoch) => {
+    if (epoch !== state.cookieEpoch || state.page !== 'settings') {
+      void post('/api/cookies/cancel', { candidateId: result.candidateId }).catch(() => {}); return
+    }
+    state.cookieCandidate = result.candidateId
+    $('cookie-profile').replaceChildren()
+    for (const profile of result.profiles) {
+      const option = element('option', '', `${profile.name}${profile.handle ? ` · ${profile.handle}` : ''}`)
+      option.value = profile.profileId; option.disabled = !profile.selectable; option.selected = profile.selected && profile.selectable
+      $('cookie-profile').append(option)
+    }
+    $('cookie-profiles').hidden = false; showNotice('')
+  }
+  $('cookie-browser-start').addEventListener('click', async () => {
+    const button = $('cookie-browser-start'), epoch = ++state.cookieEpoch
+    button.disabled = true
+    try {
+      await post('/api/cookies/browser/start', {})
+      if (epoch !== state.cookieEpoch || state.page !== 'settings') { await post('/api/cookies/browser/cancel', {}); return }
+      state.browserActive = true; $('cookie-browser-panel').hidden = false; button.hidden = true
+      $('cookie-browser-frame').src = '/cookie-browser/vnc.html?autoconnect=true&resize=scale&path=cookie-browser%2Fwebsockify'
+      showNotice('')
+    } catch { showNotice(text.cookieBrowserError) } finally { button.disabled = false }
+  })
+  $('cookie-browser-cancel').addEventListener('click', async () => {
+    try { await post('/api/cookies/browser/cancel', {}) } catch { showNotice(text.cookieBrowserError) }
+    state.browserActive = false; $('cookie-browser-panel').hidden = true; $('cookie-browser-frame').removeAttribute('src')
+    $('cookie-browser-start').hidden = !state.connection?.browserAvailable
+  })
+  $('cookie-browser-finish').addEventListener('click', async () => {
+    const button = $('cookie-browser-finish'), epoch = ++state.cookieEpoch
+    button.disabled = true
+    if (state.cookieCandidate) void post('/api/cookies/cancel', { candidateId: state.cookieCandidate }).catch(() => {})
+    state.cookieCandidate = null; state.cookiePreview = null; $('cookie-profiles').hidden = true; $('cookie-review').hidden = true
+    try {
+      const result = await post('/api/cookies/browser/finish', {})
+      state.browserActive = false; $('cookie-browser-panel').hidden = true; $('cookie-browser-frame').removeAttribute('src')
+      $('cookie-browser-start').hidden = !state.connection?.browserAvailable
+      showCookieCandidate(result, epoch)
+    } catch (error) {
+      if (error.browserClosed) { state.browserActive = false; $('cookie-browser-panel').hidden = true; $('cookie-browser-frame').removeAttribute('src'); $('cookie-browser-start').hidden = !state.connection?.browserAvailable }
+      showNotice(text.cookieBrowserError)
+    } finally { button.disabled = false }
+  })
   $('cookie-inspect').addEventListener('click', async () => {
     const button = $('cookie-inspect'); button.disabled = true
     const epoch = ++state.cookieEpoch
+    if (state.browserActive) {
+      try { await post('/api/cookies/browser/cancel', {}) } catch { showNotice(text.cookieBrowserError); button.disabled = false; return }
+      state.browserActive = false; $('cookie-browser-panel').hidden = true; $('cookie-browser-frame').removeAttribute('src'); $('cookie-browser-start').hidden = !state.connection?.browserAvailable
+    }
     if (state.cookieCandidate) void post('/api/cookies/cancel', { candidateId: state.cookieCandidate }).catch(() => {})
     state.cookieCandidate = null; state.cookiePreview = null
     $('cookie-profiles').hidden = true; $('cookie-review').hidden = true
@@ -826,17 +880,7 @@
       const cookie = file ? await file.text() : $('cookie-input').value
       $('cookie-input').value = ''; $('cookie-file').value = ''
       const result = await post('/api/cookies/inspect', { cookie })
-      if (epoch !== state.cookieEpoch || state.page !== 'settings') {
-        void post('/api/cookies/cancel', { candidateId: result.candidateId }).catch(() => {}); return
-      }
-      state.cookieCandidate = result.candidateId
-      $('cookie-profile').replaceChildren()
-      for (const profile of result.profiles) {
-        const option = element('option', '', `${profile.name}${profile.handle ? ` · ${profile.handle}` : ''}`)
-        option.value = profile.profileId; option.disabled = !profile.selectable; option.selected = profile.selected && profile.selectable
-        $('cookie-profile').append(option)
-      }
-      $('cookie-profiles').hidden = false; showNotice('')
+      showCookieCandidate(result, epoch)
     } catch { if (epoch === state.cookieEpoch) showNotice(text.cookieError) }
     finally { $('cookie-input').value = ''; $('cookie-file').value = ''; button.disabled = false }
   })

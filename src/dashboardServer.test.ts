@@ -147,6 +147,51 @@ test('validates the listening port', () => {
 	expect(() => dashboardPort('65536')).toThrow()
 })
 
+test('requires the browser session cookie and keeps captured cookies private',
+	async () => {
+		const db = await init({ filename: ':memory:' })
+		const jobs = new RefreshCoordinator(db, { warn: () => undefined })
+		const token = 'a'.repeat(64)
+		const cancel = vi.fn().mockResolvedValue(undefined)
+		const inspect = vi.fn().mockResolvedValue({ candidateId: 'candidate',
+			profiles: [] })
+		const browser = { available: () => true, start: async () => token,
+			valid: (value: string) => value === token,
+			capture: async () => 'SAPISID=fixture-private', cancel }
+		const actions = { config: {}, cookieBrowser: browser,
+			cookiePreviews: { inspect } } as never
+		const server = createDashboardServer(db, jobs, actions)
+		try {
+			await new Promise<void>(resolve => server.listen(0, 'localhost', resolve))
+			const port = (server.address() as AddressInfo).port
+			const base = `http://localhost:${port}/api/cookies/browser`
+			expect((await axios.post(`${base}/finish`, {},
+				{ validateStatus: () => true })).status).toBe(409)
+			const start = await axios.post(`${base}/start`, {})
+			expect(start.data).toEqual({ started: true })
+			const cookie = start.headers['set-cookie']?.[0].split(';')[0] ?? ''
+			expect(cookie).toBe(`bbyen_browser=${token}`)
+			const result = await axios.post(`${base}/finish`, {}, {
+				headers: { Cookie: cookie },
+			})
+			expect(result.data).toEqual({ candidateId: 'candidate', profiles: [] })
+			expect(JSON.stringify(result.data)).not.toContain('fixture-private')
+			expect(inspect).toHaveBeenCalledWith('SAPISID=fixture-private')
+			expect(cancel).toHaveBeenCalledWith(token)
+			inspect.mockRejectedValueOnce(new Error('provider fixture failure'))
+			const failed = await axios.post(`${base}/finish`, {}, {
+				headers: { Cookie: cookie }, validateStatus: () => true,
+			})
+			expect(failed.status).toBe(422)
+			expect(failed.data.browserClosed).toBe(true)
+			expect(JSON.stringify(failed.data)).not.toContain('provider fixture')
+		} finally {
+			if (server.listening) await new Promise<void>((resolve, reject) =>
+				server.close(err => err ? reject(err) : resolve()))
+			await db.close()
+		}
+	})
+
 test('returns a safe reference for server failures', async () => {
 	const db = await init({ filename: ':memory:' })
 	const jobs = new RefreshCoordinator(db, { warn: () => undefined })

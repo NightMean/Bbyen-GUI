@@ -115,6 +115,15 @@
             <button id="manual-api-apply" class="primary" type="button" data-text="apiSourceApply"></button></div></div>
         <div id="cookie-connect">
           <p data-text="cookieHelp"></p>
+          <p id="cookie-combined-reconnect" hidden data-text="cookieCombinedReconnect"></p>
+          <button id="cookie-browser-start" class="outline" type="button" hidden data-text="cookieBrowserStart"></button>
+          <div id="cookie-browser-panel" hidden>
+            <p data-text="cookieBrowserHelp"></p>
+            <p data-text="cookieBrowserHttp"></p>
+            <iframe id="cookie-browser-frame"></iframe>
+            <div class="input-row"><button id="cookie-browser-finish" class="primary" type="button" data-text="cookieBrowserFinish"></button>
+              <button id="cookie-browser-cancel" class="outline" type="button" data-text="cancel"></button></div>
+          </div>
           <label><span data-text="cookiePaste"></span><textarea id="cookie-input" rows="4" autocomplete="off" maxlength="262144"></textarea></label>
           <label><span data-text="cookieFile"></span><input id="cookie-file" type="file" accept=".txt,.json,text/plain,application/json"></label>
           <button id="cookie-inspect" class="outline" type="button" data-text="cookieInspect"></button>

@@ -37,6 +37,48 @@ test('activates a confirmed profile in the real database store', async () => {
 	}
 })
 
+test('renews the current profile and keeps combined mode', async () => {
+	const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'bbyen-combined-renew-'))
+	const filename = path.join(dir, 'database.sqlite')
+	const db = await init({ filename })
+	const config = { mode: 'cookie', apiEnrichment: true,
+		database: { filename } } as Config
+	const store = new CookieConnectionStore(db)
+	const profile = { name: 'Profile', channelId: 'UC0000000000000000000001',
+		selected: true, selectable: true }
+	const channels = [{ channelId: 'UC0000000000000000000002', title: 'Channel',
+		notificationState: 'all' as const, isAllNotifications: true }]
+	let selected = profile
+	const previews = new CookiePreviewService(db, {
+		discover: async () => ({ cookieHeader: 'SAPISID=new-fixture',
+			profiles: [selected] }), fetch: async () => channels,
+	})
+	try {
+		await store.activate('SAPISID=old-fixture', profile, channels, undefined,
+			profile.channelId)
+		selected = { ...profile, channelId: 'UC0000000000000000000003' }
+		let candidate = await previews.inspect('fixture')
+		let preview = await previews.compare(candidate.candidateId,
+			candidate.profiles[0].profileId)
+		await expect(activateConfirmedCookie(config, store, previews,
+			candidate.candidateId, preview.previewId)).rejects.toThrow('same')
+		expect((await store.read())?.cookieHeader).toBe('SAPISID=old-fixture')
+		selected = profile
+		candidate = await previews.inspect('fixture')
+		preview = await previews.compare(candidate.candidateId,
+			candidate.profiles[0].profileId)
+		await activateConfirmedCookie(config, store, previews,
+			candidate.candidateId, preview.previewId)
+		expect((await store.read())?.cookieHeader).toBe('SAPISID=new-fixture')
+		expect(config.apiEnrichment).toBe(true)
+		expect(await db.get('SELECT profileKey FROM combined_connection'))
+			.toEqual({ profileKey: profile.channelId })
+	} finally {
+		previews.dispose(); await db.close()
+		await fs.rm(dir, { recursive: true, force: true })
+	}
+})
+
 test('switches API tracking to cookies and removes only the reviewed grant',
 	async () => {
 		const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'bbyen-api-cookie-'))

@@ -12,9 +12,6 @@ export const activateConfirmedCookie = async (
 		recover: () => Promise<boolean>,
 		verifyApiProfile?: (channelId: string) => Promise<void> },
 ): Promise<void> => {
-	if (config.apiEnrichment) {
-		throw new Error('Disable API enrichment before changing cookie profiles.')
-	}
 	if (await store.cleanupPending()) {
 		throw new Error('Previous cookie cleanup must finish first.')
 	}
@@ -23,6 +20,25 @@ export const activateConfirmedCookie = async (
 		throw new Error('OAuth cleanup must be available before switching.')
 	}
 	const candidate = await previews.confirm(candidateId, previewId)
+	if (config.apiEnrichment) {
+		const current = await store.read()
+		if (config.mode !== 'cookie' || !current || candidate.keepApi ||
+				candidate.profile.channelId !== current.profile.channelId ||
+				candidate.profile.pageId !== current.profile.pageId ||
+				(options && candidate.sourceRevision !==
+					await options.sourceRevision())) {
+			throw new Error('Reconnect the same YouTube profile in combined mode.')
+		}
+		await secureCookieStorage(config.database.filename)
+		const generation = await store.replaceAndRefresh(current.generation,
+			candidate.cookieHeader, candidate.channels)
+		if (!generation) {
+			throw new Error('Cookie connection changed during renewal.')
+		}
+		config.cookieStale = candidate.channels.some(channel =>
+			channel.notificationState === 'unknown')
+		return
+	}
 	if (candidate.keepApi && (!fromApi || !options?.verifyApiProfile)) {
 		throw new Error('Combined tracking requires an active API account.')
 	}

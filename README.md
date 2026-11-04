@@ -354,6 +354,24 @@ or only receive notifications from a list of channels (whitelist).
 
 While the official YouTube Data API does not expose notification bell preferences, `bbyen` includes a built-in synchronizer that extracts only the channels where your bell is set to **"All"** (🔔) using session cookies.
 
+#### Dashboard sign-in
+
+The Docker dashboard offers **Sign in to YouTube** under Settings. Sign in in
+the private browser, then select **Continue after signing in**. BBYEN closes
+that browser, checks the session, and asks you to choose a YouTube profile and
+review the resulting channel changes before saving it. The temporary browser
+session expires after ten minutes. If YouTube later rejects the saved session,
+repeat sign-in; BBYEN cannot sign in again without your participation.
+
+An HTTP dashboard sends the remote browser's display and keystrokes across the
+network without encryption, even though the browser connects to Google over
+HTTPS. Use a trusted network or configure an HTTPS reverse proxy with WebSocket
+upgrade support for `/cookie-browser/websockify`. The browser
+runs with a separate unprivileged account and an isolated temporary profile.
+The browser uses `--no-sandbox` because Docker's default restrictions prevent
+Chromium's sandbox from starting; avoid browsing unrelated sites in it.
+Google may reject containerized browsers; manual cookie input remains available.
+
 #### Auto-Syncing "All" Bell Channels (`sync-channels`)
 
 Export your session cookies from your browser (via Cookie-Editor or Netscape format) to `cookies.txt` in the `bbyen` directory.
@@ -370,8 +388,8 @@ in a live BBYEN test. Follow the [yt-dlp YouTube cookie export guidance](https:/
    or import it in dashboard Settings. Keep it private; it grants account access.
 
 Do not reopen that private session after exporting. This may reduce rotation; it
-does not guarantee how long YouTube will accept the export. BBYEN cannot refresh
-cookies directly from the browser, so repeat the export if the session expires.
+does not guarantee how long YouTube will accept the export. If the session
+expires, use the dashboard sign-in or provide a fresh export.
 
 Cookie exports with domain metadata are restricted to YouTube cookies usable
 for the InnerTube request path. A raw Cookie header has no domain metadata,

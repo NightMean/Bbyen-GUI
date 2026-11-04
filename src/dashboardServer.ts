@@ -39,6 +39,8 @@ import { ManualApiSwitch } from './manualApiSwitch'
 import { channelAddPreview, readPublicChannelTitle } from './channelAddPreview'
 import { readBuildIdentity } from './buildIdentity'
 import { ApiPolicyPreview, PolicyPreviewError } from './apiPolicyPreview'
+import { CookieBrowser } from './cookieBrowser'
+import { browserToken, proxyCookieBrowser } from './cookieBrowserProxy'
 
 interface ChannelActions {
 	add: (channelId: string, initialBacklog?: BacklogPolicy) => Promise<void>,
@@ -62,6 +64,7 @@ interface ChannelActions {
 	saveGeneral: (value: GeneralSettings) => Promise<void>,
 	saveUnsubscribePreference: (value: boolean) => Promise<void>,
 	cookiePreviews: CookiePreviewService,
+	cookieBrowser?: CookieBrowser,
 	cookieStatus: () => Promise<unknown>,
 	activateCookie: (candidateId: string, previewId: string) => Promise<void>,
 	manualSwitch: ManualSourceSwitch,
@@ -106,6 +109,8 @@ export const createDashboardHandler = (
 		send(400, { error: 'Invalid request.' })
 		return
 	}
+	if (actions?.cookieBrowser &&
+			proxyCookieBrowser(request, response, actions.cookieBrowser, url)) return
 	if (serveDashboardAsset(request, response, url)) return
 	if (request.method === 'POST' && !url.search && actions &&
 			(url.pathname === '/api/channels' ||
@@ -131,6 +136,9 @@ export const createDashboardHandler = (
 			url.pathname === '/api/settings' ||
 			url.pathname === '/api/unsubscribe-confirmation' ||
 			url.pathname === '/api/cookies/inspect' ||
+			url.pathname === '/api/cookies/browser/start' ||
+			url.pathname === '/api/cookies/browser/finish' ||
+			url.pathname === '/api/cookies/browser/cancel' ||
 			url.pathname === '/api/cookies/compare' ||
 			url.pathname === '/api/cookies/activate' ||
 			url.pathname === '/api/cookies/compare-identity' ||
@@ -306,6 +314,52 @@ export const createDashboardHandler = (
 				return
 			}
 			if (url.pathname.startsWith('/api/cookies/')) {
+				if (url.pathname.startsWith('/api/cookies/browser/')) {
+					const browser = actions.cookieBrowser
+					if (!browser?.available()) {
+						send(503, { error: 'Interactive browser unavailable.' }); return
+					}
+					if (url.pathname.endsWith('/start')) {
+						if (browser.valid(browserToken(request))) {
+							send(200, { started: true }); return
+						}
+						void browser.start().then(token => {
+							response.setHeader('Set-Cookie', `bbyen_browser=${token}; ` +
+								'Path=/; HttpOnly; SameSite=Strict; Max-Age=600')
+							send(200, { started: true })
+						}, () => send(503, { error: 'Could not start sign-in browser.' }))
+						return
+					}
+					const token = browserToken(request)
+					if (!token || !browser.valid(token)) {
+						send(409, { error: 'Browser session expired.' }); return
+					}
+					if (url.pathname.endsWith('/cancel')) {
+						void browser.cancel(token).then(
+							() => send(200, { cancelled: true }),
+							() => send(500, { error: 'Could not close the browser.' }))
+						return
+					}
+					void (async () => {
+						let cookies: string
+						try {
+							cookies = await browser.capture(token)
+							if (!browser.valid(token)) throw new Error('Browser cancelled.')
+						} catch {
+							send(422, { error: 'Sign in to YouTube and try again.' })
+							return
+						}
+						try {
+							await browser.cancel(token)
+							const result = await actions.cookiePreviews.inspect(cookies)
+							send(200, result)
+						} catch {
+							send(422, { error: 'Could not verify the YouTube session.',
+								browserClosed: true })
+						}
+					})()
+					return
+				}
 				if (url.pathname === '/api/cookies/compare-identity') {
 					if (!actions.compareIdentities || actions.config.mode !== 'cookie') {
 						send(409, { error: 'A cookie connection is required.' }); return
@@ -883,6 +937,7 @@ export const createDashboardHandler = (
 	void jobs.maintenance(randomUUID(), async () => {
 		if (url.pathname === '/api/cookies/status') {
 			return { mode: actions!.config.mode,
+				browserAvailable: actions!.cookieBrowser?.available() ?? false,
 				apiProfile: actions!.config.mode === 'youtube' ?
 					await db.get('SELECT channelId, title FROM api_account_identity ' +
 						'WHERE id=1') ?? null : null,
