@@ -643,9 +643,15 @@ Here are some advantages of BBYEN over manually configuring RSS feeds:
 
 Pull requests welcome.
 
-I also accept donations, but please consider other, more worthy causes.
+## Support this project
 
-[![PayPal](https://img.shields.io/badge/PayPal-00457C?style=for-the-badge&logo=paypal&logoColor=white)](https://www.paypal.com/donate/?hosted_button_id=RU2HM3LYLQG34)
+<p align="center"><sub><sub>
+  <a href="https://github.com/sponsors/NightMean"><img src="https://raw.githubusercontent.com/NightMean/NightMean/main/assets/sponsors/sponsor-github.png" width="184" height="37" alt="Sponsor NightMean on GitHub"></a>
+  <a href="https://www.buymeacoffee.com/nightmean"><img src="https://raw.githubusercontent.com/NightMean/NightMean/main/assets/sponsors/sponsor-buy-me-a-coffee.png" width="132" height="37" alt="Buy me a coffee"></a>
+  <a href="https://ko-fi.com/nightmean"><img src="https://raw.githubusercontent.com/NightMean/NightMean/main/assets/sponsors/sponsor-ko-fi.png" width="184" height="37" alt="Support me on Ko-fi"></a>
+</sub></sub></p>
+
+To thank the original author, [Marcel Robitaille](https://github.com/MarcelRobitaille), use [PayPal](https://www.paypal.com/donate/?hosted_button_id=RU2HM3LYLQG34).
 
 ## Development
 
